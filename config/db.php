@@ -16,8 +16,17 @@ if (defined('DB_HOST')) {
     $db_pass = DB_PASSWORD;
 } else {
     // Check if running on live hosting domain (e.g. InfinityFree)
-    $serverHost = $_SERVER['SERVER_NAME'] ?? $_SERVER['HTTP_HOST'] ?? '';
-    if (strpos($serverHost, 'infinityfree') !== false || strpos($serverHost, 'epizy') !== false) {
+    $serverHost = strtolower($_SERVER['SERVER_NAME'] ?? $_SERVER['HTTP_HOST'] ?? '');
+    
+    // Check if host is local development
+    $isLocal = empty($serverHost) 
+        || strpos($serverHost, 'localhost') !== false 
+        || strpos($serverHost, '127.0.0.1') !== false
+        || strpos($serverHost, '::1') !== false
+        || preg_match('/^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[0-1])\.)/', $serverHost);
+
+    if (!$isLocal || strpos($serverHost, 'infinityfree') !== false || strpos($serverHost, 'epizy') !== false || strpos($serverHost, 'rf.gd') !== false || strpos($serverHost, 'great-site') !== false) {
+        // InfinityFree Live Hosting credentials
         $db_host = 'sql310.infinityfree.com';
         $db_port = '3306';
         $db_name = 'if0_42730389_sr_finance';
