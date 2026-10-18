@@ -1,0 +1,16 @@
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Pass Authorization header to PHP in FastCGI / PHP-FPM mode
+    RewriteCond %{HTTP:Authorization} ^(.*)
+    RewriteRule .* - [e=HTTP_AUTHORIZATION:%1]
+
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ router.php [L]
+</IfModule>
+
+# Support CGIPassAuth for Apache 2.4.13+
+<IfModule mod_authz_core.c>
+    CGIPassAuth On
+</IfModule>
