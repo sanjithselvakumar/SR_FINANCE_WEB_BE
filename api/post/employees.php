@@ -12,14 +12,63 @@ $input = get_json_input();
 $action = strtolower($input['action'] ?? '');
 
 $id = $input['id'] ?? null;
-$employeeId = trim($input['employeeId'] ?? $input['employee_id'] ?? '');
+$employeeId = trim($input['employeeId'] ?? $input['employee_id'] ?? $input['username'] ?? '');
 $name = trim($input['name'] ?? '');
 $email = trim($input['email'] ?? '');
+$phone = trim($input['phone'] ?? $input['mobile'] ?? '');
 $password = $input['password'] ?? '';
-$divisionId = isset($input['divisionId']) ? (int)$input['divisionId'] : (isset($input['division_id']) ? (int)$input['division_id'] : null);
+
+// Robust division parsing (accepts 1, 2, 'DIV1', 'DIV2')
+$divisionInput = $input['divisionId'] ?? $input['division_id'] ?? $input['division'] ?? null;
+if ($divisionInput === 'DIV2' || $divisionInput === 2 || $divisionInput === '2') {
+    $divisionId = 2;
+} elseif ($divisionInput === 'DIV1' || $divisionInput === 1 || $divisionInput === '1') {
+    $divisionId = 1;
+} else {
+    $divisionId = (int)$divisionInput ?: 1;
+}
+
 $status = ucfirst(strtolower($input['status'] ?? 'Active'));
 
-// 1. DEACTIVATE ACTION
+// 1. HARD DELETE ACTION (Permanent Delete from DB)
+if ($action === 'delete') {
+    if (!$id && !$employeeId) {
+        json_response(false, 'Employee ID is required for deletion', null, 400);
+    }
+
+    $findStmt = $pdo->prepare("SELECT id, employee_id, name, role FROM users WHERE (id = :id OR employee_id = :emp_code) LIMIT 1");
+    $findStmt->execute(['id' => $id, 'emp_code' => $employeeId]);
+    $target = $findStmt->fetch();
+
+    if (!$target) {
+        json_response(false, 'Employee not found', null, 404);
+    }
+
+    if ($target['role'] !== 'employee') {
+        json_response(false, 'Cannot delete admin account', null, 403);
+    }
+
+    $targetId = (int)$target['id'];
+
+    // 1. Unassign customers from this employee
+    $pdo->prepare("UPDATE customers SET assigned_employee_id = NULL WHERE assigned_employee_id = :id")->execute(['id' => $targetId]);
+
+    // 2. Reassign collections to admin (ID 1) to preserve financial history and satisfy foreign key constraints
+    $adminStmt = $pdo->query("SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1");
+    $adminId = (int)($adminStmt->fetchColumn() ?: 1);
+    $pdo->prepare("UPDATE collections SET employee_id = :admin_id WHERE employee_id = :id")->execute(['admin_id' => $adminId, 'id' => $targetId]);
+
+    // 3. Clean up change requests
+    $pdo->prepare("DELETE FROM change_requests WHERE requested_by = :id1 OR reviewed_by = :id2")->execute(['id1' => $targetId, 'id2' => $targetId]);
+
+    // 4. Permanently delete employee from users table
+    $delStmt = $pdo->prepare("DELETE FROM users WHERE id = :id AND role = 'employee'");
+    $delStmt->execute(['id' => $targetId]);
+
+    json_response(true, "Employee '{$target['name']}' ({$target['employee_id']}) permanently deleted from database successfully");
+}
+
+// 2. DEACTIVATE ACTION
 if ($action === 'deactivate' || ($action === '' && $status === 'Inactive' && $id)) {
     if (!$id && !$employeeId) {
         json_response(false, 'Employee ID is required for deactivation', null, 400);
@@ -30,9 +79,15 @@ if ($action === 'deactivate' || ($action === '' && $status === 'Inactive' && $id
     json_response(true, 'Employee deactivated successfully');
 }
 
+// Auto-generate email if omitted (as the form indicates Email Address is optional)
+if ($email === '') {
+    $cleanCode = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $employeeId));
+    $email = ($cleanCode !== '' ? $cleanCode : 'emp_' . time()) . '@srfinance.com';
+}
+
 // 2. CREATE OR UPDATE VALIDATIONS
-if ($name === '' || $employeeId === '' || $email === '' || !$divisionId) {
-    json_response(false, 'Please fill in all required fields: employeeId, name, email, divisionId', null, 422);
+if ($name === '' || $employeeId === '' || !$divisionId) {
+    json_response(false, 'Please fill in all required fields: employeeId, name, divisionId', null, 422);
 }
 
 // Check division existence
@@ -68,7 +123,7 @@ if ($action === 'update' || ($action === '' && $existing && ($id || $existing['e
     if ($password !== '') {
         $updateStmt = $pdo->prepare("
             UPDATE users 
-            SET employee_id = :emp_code, name = :name, email = :email, password = :pass, 
+            SET employee_id = :emp_code, name = :name, email = :email, phone = :phone, password = :pass, 
                 division_id = :div_id, status = :status, updated_at = NOW()
             WHERE id = :id AND role = 'employee'
         ");
@@ -76,6 +131,7 @@ if ($action === 'update' || ($action === '' && $existing && ($id || $existing['e
             'emp_code' => $employeeId,
             'name' => $name,
             'email' => $email,
+            'phone' => $phone,
             'pass' => $password, // PLAIN TEXT AS SPECIFIED
             'div_id' => $divisionId,
             'status' => $status,
@@ -84,7 +140,7 @@ if ($action === 'update' || ($action === '' && $existing && ($id || $existing['e
     } else {
         $updateStmt = $pdo->prepare("
             UPDATE users 
-            SET employee_id = :emp_code, name = :name, email = :email, 
+            SET employee_id = :emp_code, name = :name, email = :email, phone = :phone, 
                 division_id = :div_id, status = :status, updated_at = NOW()
             WHERE id = :id AND role = 'employee'
         ");
@@ -92,6 +148,7 @@ if ($action === 'update' || ($action === '' && $existing && ($id || $existing['e
             'emp_code' => $employeeId,
             'name' => $name,
             'email' => $email,
+            'phone' => $phone,
             'div_id' => $divisionId,
             'status' => $status,
             'id' => $targetId
@@ -103,6 +160,7 @@ if ($action === 'update' || ($action === '' && $existing && ($id || $existing['e
         'employeeId' => $employeeId,
         'name' => $name,
         'email' => $email,
+        'phone' => $phone,
         'status' => $status
     ]);
 } else {
@@ -118,13 +176,14 @@ if ($action === 'update' || ($action === '' && $existing && ($id || $existing['e
     }
 
     $insertStmt = $pdo->prepare("
-        INSERT INTO users (employee_id, name, email, password, role, division_id, status)
-        VALUES (:emp_code, :name, :email, :pass, 'employee', :div_id, :status)
+        INSERT INTO users (employee_id, name, email, phone, password, role, division_id, status)
+        VALUES (:emp_code, :name, :email, :phone, :pass, 'employee', :div_id, :status)
     ");
     $insertStmt->execute([
         'emp_code' => $employeeId,
         'name' => $name,
         'email' => $email,
+        'phone' => $phone,
         'pass' => $password, // PLAIN TEXT AS SPECIFIED
         'div_id' => $divisionId,
         'status' => $status

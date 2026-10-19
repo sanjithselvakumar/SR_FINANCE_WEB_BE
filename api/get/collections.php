@@ -17,9 +17,11 @@ $sql = "
     SELECT col.*, 
            c.name AS customer_name, c.customer_id AS customer_code,
            u.name AS employee_name, u.employee_id AS employee_code,
-           d.name AS division_name
+           d.name AS division_name,
+           l.loan_number
     FROM collections col
     JOIN customers c ON col.customer_id = c.id
+    LEFT JOIN loans l ON col.loan_id = l.id
     JOIN users u ON col.employee_id = u.id
     JOIN divisions d ON col.division_id = d.id
     WHERE 1=1
@@ -74,6 +76,8 @@ $formatted = array_map(function($col) {
         'id' => (int)$col['id'],
         'collectionId' => $col['collection_id'],
         'receiptNumber' => $col['receipt_number'],
+        'loanId' => $col['loan_id'] ? (int)$col['loan_id'] : null,
+        'loanNumber' => $col['loan_number'] ?? null,
         'customerId' => (int)$col['customer_id'],
         'customerCode' => $col['customer_code'],
         'customerName' => $col['customer_name'],

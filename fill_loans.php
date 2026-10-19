@@ -34,7 +34,12 @@ try {
         $interest = 10;
         $totalPayable = $amount + ($amount * ($interest / 100));
         
-        $loanNum = 'LN-' . rand(1000, 9999) . '-' . time();
+        // Check existing loans for this customer to determine suffix letter
+        $loansStmt = $pdo->prepare("SELECT COUNT(*) FROM loans WHERE customer_id = ?");
+        $loansStmt->execute([$c_id]);
+        $existingCount = (int)$loansStmt->fetchColumn();
+        $letterSuffix = chr(65 + ($existingCount % 26));
+        $loanNum = "{$c_code}-{$letterSuffix}";
         $date = date('Y-m-d');
         
         $insert = $pdo->prepare("

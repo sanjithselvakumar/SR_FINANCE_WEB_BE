@@ -119,7 +119,8 @@ if ($status !== null && $status !== '') {
     $sql .= " AND c.status = 'Active'";
 }
 
-$sql .= " ORDER BY c.id DESC";
+$order = isset($_GET['order']) && strtolower($_GET['order']) === 'desc' ? 'DESC' : 'ASC';
+$sql .= " ORDER BY CASE WHEN c.customer_id REGEXP '^[0-9]+$' THEN CAST(c.customer_id AS UNSIGNED) ELSE 99999999 END {$order}, c.customer_id {$order}, c.id {$order}";
 
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);

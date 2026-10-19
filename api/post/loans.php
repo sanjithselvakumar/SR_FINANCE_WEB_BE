@@ -47,11 +47,53 @@ $totalPayable = isset($input['totalPayable'])
 
 $remainingBalance = $totalPayable;
 
-// Generate Loan Number e.g. SRF-LN-1004
-$maxStmt = $pdo->query("SELECT MAX(id) as max_id FROM loans");
-$maxRow = $maxStmt->fetch();
-$nextId = ($maxRow['max_id'] ? (int)$maxRow['max_id'] : 0) + 1001;
-$loanNumber = sprintf("SRF-LN-%04d", $nextId);
+// Generate Loan Number: Customer ID + Letters (A, B, C, D...)
+// e.g. Customer ID 123 -> 123-A; second loan -> 123-B; third loan -> 123-C, etc.
+$custCode = trim($customer['customer_id'] ?? '');
+if (!preg_match('/^[0-9]+$/', $custCode)) {
+    $custCode = (string)$customer['id'];
+}
+
+// Suffix generator helper: 0 -> A, 1 -> B, ..., 25 -> Z, 26 -> AA, etc.
+$getSuffixLetter = function($idx) {
+    $suffix = '';
+    while ($idx >= 0) {
+        $suffix = chr(65 + ($idx % 26)) . $suffix;
+        $idx = intdiv($idx, 26) - 1;
+    }
+    return $suffix;
+};
+
+// Fetch existing loan numbers for this customer
+$loansStmt = $pdo->prepare("SELECT loan_number FROM loans WHERE customer_id = :cid ORDER BY id ASC");
+$loansStmt->execute(['cid' => $customer['id']]);
+$existingLoanNumbers = $loansStmt->fetchAll(PDO::FETCH_COLUMN);
+
+$usedSuffixes = [];
+$pattern = '/^' . preg_quote($custCode, '/') . '-([A-Z]+)$/i';
+foreach ($existingLoanNumbers as $num) {
+    if (preg_match($pattern, trim($num), $m)) {
+        $usedSuffixes[strtoupper($m[1])] = true;
+    }
+}
+
+// Find the first unused letter suffix: A, B, C, D...
+$letterIdx = 0;
+$loanNumber = '';
+while (true) {
+    $candSuffix = $getSuffixLetter($letterIdx);
+    $candLoanNumber = "{$custCode}-{$candSuffix}";
+    if (!isset($usedSuffixes[$candSuffix])) {
+        // Verify candidate loan number does not clash in table
+        $chk = $pdo->prepare("SELECT id FROM loans WHERE loan_number = :ln LIMIT 1");
+        $chk->execute(['ln' => $candLoanNumber]);
+        if (!$chk->fetch()) {
+            $loanNumber = $candLoanNumber;
+            break;
+        }
+    }
+    $letterIdx++;
+}
 
 $insertStmt = $pdo->prepare("
     INSERT INTO loans (loan_number, customer_id, division_id, loan_type, principal_amount, interest_rate, total_payable, paid_amount, remaining_balance, loan_date, end_date, collection_type, installment_amount, status)
@@ -79,6 +121,7 @@ json_response(true, 'Loan created successfully', [
     'id' => $newId,
     'loanNumber' => $loanNumber,
     'customerId' => (int)$customer['id'],
+    'customerCode' => $custCode,
     'customerName' => $customer['name'],
     'divisionId' => (int)$customer['division_id'],
     'division' => "DIV{$customer['division_id']}",

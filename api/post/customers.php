@@ -52,7 +52,19 @@ if ($action === 'deactivate' || ($action === '' && $status === 'Inactive' && $id
     json_response(true, 'Customer deactivated successfully');
 }
 
+// Auto-generate numeric Customer ID if empty
+if ($customerId === '') {
+    $maxCustStmt = $pdo->query("SELECT MAX(CAST(customer_id AS UNSIGNED)) as max_num FROM customers WHERE customer_id REGEXP '^[0-9]+$'");
+    $maxRow = $maxCustStmt->fetch();
+    $nextCustNum = ($maxRow && $maxRow['max_num'] ? (int)$maxRow['max_num'] : 0) + 1;
+    $customerId = (string)$nextCustNum;
+}
+
 // 2. CREATE OR UPDATE VALIDATIONS
+if (!preg_match('/^[0-9]+$/', $customerId)) {
+    json_response(false, 'Customer ID must contain only numbers (e.g. 123, 1040)', null, 422);
+}
+
 if ($name === '' || $customerId === '' || $phone === '' || $address === '' || !$divisionId) {
     json_response(false, 'Please fill in all required fields: name, customerId, phone, address, divisionId', null, 422);
 }
