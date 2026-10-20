@@ -22,8 +22,8 @@ if ($user['role'] === 'employee') {
     }
 }
 
-// 1. Today's Collection Sum
-$collSql = "SELECT COALESCE(SUM(amount), 0) AS total FROM collections WHERE collection_date = CURDATE()";
+// 1. Today's Collection Sum & Total Collection Sum
+$collSql = "SELECT COALESCE(SUM(amount), 0) AS total FROM collections WHERE (collection_date = CURDATE() OR (collection_date IN ('0000-00-00', '') AND DATE(created_at) = CURDATE()))";
 $params = [];
 if ($divisionId !== null) {
     $collSql .= " AND division_id = :div_id";
@@ -32,6 +32,16 @@ if ($divisionId !== null) {
 $stmt = $pdo->prepare($collSql);
 $stmt->execute($params);
 $todayCollection = (float)$stmt->fetchColumn();
+
+$allCollSql = "SELECT COALESCE(SUM(amount), 0) AS total FROM collections WHERE 1=1";
+$allParams = [];
+if ($divisionId !== null) {
+    $allCollSql .= " AND division_id = :div_id";
+    $allParams['div_id'] = $divisionId;
+}
+$allStmt = $pdo->prepare($allCollSql);
+$allStmt->execute($allParams);
+$totalCollection = (float)$allStmt->fetchColumn();
 
 // 2. Active Employee Count
 $empSql = "SELECT COUNT(*) FROM users WHERE role = 'employee' AND status = 'Active'";
@@ -68,6 +78,7 @@ $pendingRequests = (int)$stmt->fetchColumn();
 
 json_response(true, 'Dashboard stats retrieved', [
     'todayCollection' => $todayCollection,
+    'totalCollection' => $totalCollection,
     'employees' => $employeeCount,
     'customers' => $customerCount,
     'pendingRequests' => $pendingRequests

@@ -1,5 +1,6 @@
 <?php
 // config/cors.php - Central CORS Handler
+date_default_timezone_set('Asia/Kolkata');
 
 if (!headers_sent()) {
     $origin = isset($_SERVER['HTTP_ORIGIN']) ? $_SERVER['HTTP_ORIGIN'] : '*';

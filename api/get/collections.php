@@ -30,9 +30,14 @@ $params = [];
 
 // Role-based security check
 if ($user['role'] === 'employee') {
-    // Employees can ONLY view their own collections
-    $sql .= " AND col.employee_id = :emp_user_id";
-    $params['emp_user_id'] = (int)$user['id'];
+    // Employees can view collections within their division
+    $sql .= " AND col.division_id = :emp_div_id";
+    $params['emp_div_id'] = (int)$user['division_id'];
+    if ($employeeParam !== null && $employeeParam !== '' && $employeeParam !== 'all') {
+        $sql .= " AND (col.employee_id = :emp_param OR u.employee_id = :emp_code_param)";
+        $params['emp_param'] = $employeeParam;
+        $params['emp_code_param'] = $employeeParam;
+    }
 } else {
     // Admin filtering
     if ($employeeParam !== null && $employeeParam !== '' && $employeeParam !== 'all') {

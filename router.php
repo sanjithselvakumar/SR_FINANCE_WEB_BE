@@ -48,6 +48,8 @@ if ($path === 'approve_request') {
     $targetFile = __DIR__ . '/api/post/reject_request.php';
 } elseif ($path === 'logout') {
     $targetFile = __DIR__ . '/api/post/logout.php';
+} elseif ($path === 'app/download' || $path === 'app_download') {
+    $targetFile = __DIR__ . '/api/get/app.php';
 }
 
 if (file_exists($targetFile)) {

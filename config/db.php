@@ -1,5 +1,6 @@
 <?php
 // config/db.php - Central MySQL PDO Connection
+date_default_timezone_set('Asia/Kolkata');
 
 // 1. Load custom/live configuration if db_config.php exists
 if (file_exists(__DIR__ . '/db_config.php')) {
@@ -50,6 +51,7 @@ try {
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_EMULATE_PREPARES => false,
     ]);
+    $pdo->exec("SET time_zone = '+05:30'");
 } catch (PDOException $e) {
     // Fallback retry for local development socket differences
     if ($db_host === 'localhost' || $db_host === '127.0.0.1') {
@@ -61,6 +63,7 @@ try {
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
                 PDO::ATTR_EMULATE_PREPARES => false,
             ]);
+            $pdo->exec("SET time_zone = '+05:30'");
         } catch (PDOException $ex) {
             http_response_code(500);
             header('Content-Type: application/json');

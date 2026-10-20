@@ -57,26 +57,49 @@ if ($action === 'update') {
         $params['notes'] = $newNotes;
     }
 
-    if (!empty($updates)) {
-        $sql = "UPDATE collections SET " . implode(", ", $updates) . " WHERE id = :target_id";
-        $upStmt = $pdo->prepare($sql);
-        $upStmt->execute($params);
-    }
-
-    // Sync loan balance if amount was changed
-    if ($newAmount !== null && $newAmount > 0) {
-        $oldAmount = (float)$existing['amount'];
-        $diff = $newAmount - $oldAmount;
-        if ($diff != 0) {
-            $loanStmt = $pdo->prepare("
-                UPDATE loans 
-                SET paid_amount = GREATEST(0, paid_amount + :diff1),
-                    remaining_balance = GREATEST(0, remaining_balance - :diff2)
-                WHERE customer_id = :cust_id AND status = 'Active'
-                ORDER BY id DESC LIMIT 1
-            ");
-            $loanStmt->execute(['diff1' => $diff, 'diff2' => $diff, 'cust_id' => $existing['customer_id']]);
+    $pdo->beginTransaction();
+    try {
+        if (!empty($updates)) {
+            $sql = "UPDATE collections SET " . implode(", ", $updates) . " WHERE id = :target_id";
+            $upStmt = $pdo->prepare($sql);
+            $upStmt->execute($params);
         }
+
+        // Sync loan balance if amount was changed
+        if ($newAmount !== null && $newAmount > 0) {
+            $oldAmount = (float)$existing['amount'];
+            $diff = $newAmount - $oldAmount;
+            if ($diff != 0) {
+                if (!empty($existing['loan_id'])) {
+                    $lStmt = $pdo->prepare("SELECT * FROM loans WHERE id = :lid LIMIT 1");
+                    $lStmt->execute(['lid' => $existing['loan_id']]);
+                    $currLoan = $lStmt->fetch();
+                    if ($currLoan) {
+                        $nPaid = max(0.0, (float)$currLoan['paid_amount'] + $diff);
+                        $nRem = max(0.0, (float)$currLoan['remaining_balance'] - $diff);
+                        $nStat = ($nRem <= 0) ? 'Closed' : 'Active';
+                        $upL = $pdo->prepare("UPDATE loans SET paid_amount = :paid, remaining_balance = :rem, status = :status WHERE id = :lid");
+                        $upL->execute(['paid' => $nPaid, 'rem' => $nRem, 'status' => $nStat, 'lid' => $currLoan['id']]);
+                    }
+                } else {
+                    $loanStmt = $pdo->prepare("
+                        UPDATE loans 
+                        SET paid_amount = GREATEST(0, paid_amount + :diff1),
+                            remaining_balance = GREATEST(0, remaining_balance - :diff2)
+                        WHERE customer_id = :cust_id AND status = 'Active'
+                        ORDER BY id DESC LIMIT 1
+                    ");
+                    $loanStmt->execute(['diff1' => $diff, 'diff2' => $diff, 'cust_id' => $existing['customer_id']]);
+                }
+            }
+        }
+
+        $pdo->commit();
+    } catch (Exception $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        json_response(false, 'Failed to update collection: ' . $e->getMessage(), null, 500);
     }
 
     json_response(true, 'Collection updated successfully');
@@ -97,27 +120,52 @@ if ($action === 'delete') {
     $existing = $findStmt->fetch();
 
     if ($existing) {
-        $loanStmt = $pdo->prepare("
-            UPDATE loans 
-            SET paid_amount = GREATEST(0, paid_amount - :amt1),
-                remaining_balance = remaining_balance + :amt2
-            WHERE customer_id = :cust_id AND status = 'Active'
-            ORDER BY id DESC LIMIT 1
-        ");
-        $loanStmt->execute(['amt1' => (float)$existing['amount'], 'amt2' => (float)$existing['amount'], 'cust_id' => $existing['customer_id']]);
+        $pdo->beginTransaction();
+        try {
+            $delAmt = (float)$existing['amount'];
+            if (!empty($existing['loan_id'])) {
+                $lStmt = $pdo->prepare("SELECT * FROM loans WHERE id = :lid LIMIT 1");
+                $lStmt->execute(['lid' => $existing['loan_id']]);
+                $currLoan = $lStmt->fetch();
+                if ($currLoan) {
+                    $nPaid = max(0.0, (float)$currLoan['paid_amount'] - $delAmt);
+                    $nRem = (float)$currLoan['remaining_balance'] + $delAmt;
+                    $nStat = ($nRem > 0) ? 'Active' : $currLoan['status'];
+                    $upL = $pdo->prepare("UPDATE loans SET paid_amount = :paid, remaining_balance = :rem, status = :status WHERE id = :lid");
+                    $upL->execute(['paid' => $nPaid, 'rem' => $nRem, 'status' => $nStat, 'lid' => $currLoan['id']]);
+                }
+            } else {
+                $loanStmt = $pdo->prepare("
+                    UPDATE loans 
+                    SET paid_amount = GREATEST(0, paid_amount - :amt1),
+                        remaining_balance = remaining_balance + :amt2
+                    WHERE customer_id = :cust_id AND status = 'Active'
+                    ORDER BY id DESC LIMIT 1
+                ");
+                $loanStmt->execute(['amt1' => $delAmt, 'amt2' => $delAmt, 'cust_id' => $existing['customer_id']]);
+            }
 
-        $delStmt = $pdo->prepare("DELETE FROM collections WHERE id = :id");
-        $delStmt->execute(['id' => $existing['id']]);
+            $delStmt = $pdo->prepare("DELETE FROM collections WHERE id = :id");
+            $delStmt->execute(['id' => $existing['id']]);
+
+            $pdo->commit();
+        } catch (Exception $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            json_response(false, 'Failed to delete collection: ' . $e->getMessage(), null, 500);
+        }
     }
 
     json_response(true, 'Collection deleted successfully');
 }
 
 $customerIdParam = trim($input['customerId'] ?? $input['customer_id'] ?? '');
+$loanIdParam = $input['loanId'] ?? $input['loan_id'] ?? null;
 $amount = isset($input['amount']) ? (float)$input['amount'] : 0.0;
 $paymentMethod = trim($input['paymentMethod'] ?? $input['payment_method'] ?? 'Cash');
 $referenceNumber = trim($input['referenceNumber'] ?? $input['reference_number'] ?? '');
-$notes = trim($input['notes'] ?? '');
+$notes = trim($input['notes'] ?? $input['remarks'] ?? '');
 
 // 1. Validation
 if ($customerIdParam === '') {
@@ -164,55 +212,120 @@ if ($user['role'] === 'employee') {
     $recordingDivisionId = $customerDivisionId;
 }
 
-// 4. Generate Unique IDs
+// 4. Resolve Target Loan
+$targetLoan = null;
+if (!empty($loanIdParam)) {
+    $loanStmt = $pdo->prepare("SELECT * FROM loans WHERE id = :lid OR loan_number = :lnum LIMIT 1");
+    $loanStmt->execute(['lid' => $loanIdParam, 'lnum' => $loanIdParam]);
+    $targetLoan = $loanStmt->fetch();
+
+    if (!$targetLoan) {
+        json_response(false, 'Selected loan not found', null, 404);
+    }
+
+    if ((int)$targetLoan['customer_id'] !== (int)$customer['id']) {
+        json_response(false, 'Selected loan does not belong to this customer', null, 422);
+    }
+
+    if ($user['role'] === 'employee' && (int)$targetLoan['division_id'] !== (int)$user['division_id']) {
+        json_response(false, 'Forbidden - Selected loan belongs to another division', null, 403);
+    }
+} else {
+    // Fallback: Pick customer's active loan with remaining balance
+    $fallbackStmt = $pdo->prepare("
+        SELECT * FROM loans 
+        WHERE customer_id = :cust_id AND status = 'Active' 
+        ORDER BY CASE WHEN remaining_balance > 0 THEN 0 ELSE 1 END, id DESC 
+        LIMIT 1
+    ");
+    $fallbackStmt->execute(['cust_id' => $customer['id']]);
+    $targetLoan = $fallbackStmt->fetch();
+}
+
+// 5. Generate Unique IDs
 $collectionId = generate_collection_id($pdo);
 $receiptNumber = generate_receipt_number($pdo);
 
-$collectionDate = !empty($input['collectionDate']) ? trim($input['collectionDate']) : date('Y-m-d');
-$collectionTime = date('H:i:s');
+$rawDate = trim($input['collectionDate'] ?? $input['collection_date'] ?? '');
+if (empty($rawDate) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawDate) || $rawDate === '0000-00-00' || strpos($rawDate, 'NaN') !== false) {
+    $collectionDate = date('Y-m-d');
+} else {
+    $collectionDate = $rawDate;
+}
 
-// 5. Insert Record
-$insertStmt = $pdo->prepare("
-    INSERT INTO collections (collection_id, receipt_number, customer_id, employee_id, division_id, amount, payment_method, reference_number, notes, collection_date, collection_time)
-    VALUES (:coll_id, :rec_num, :cust_id, :emp_id, :div_id, :amount, :pay_method, :ref_num, :notes, :coll_date, :coll_time)
-");
+$rawTime = trim($input['collectionTime'] ?? $input['collection_time'] ?? '');
+if (empty($rawTime) || !preg_match('/^\d{2}:\d{2}(:\d{2})?$/', $rawTime) || strpos($rawTime, 'NaN') !== false) {
+    $collectionTime = date('H:i:s');
+} else {
+    $collectionTime = strlen($rawTime) === 5 ? $rawTime . ':00' : $rawTime;
+}
 
-$insertStmt->execute([
-    'coll_id' => $collectionId,
-    'rec_num' => $receiptNumber,
-    'cust_id' => $customer['id'],
-    'emp_id' => $user['id'],
-    'div_id' => $recordingDivisionId,
-    'amount' => $amount,
-    'pay_method' => $paymentMethod,
-    'ref_num' => $referenceNumber,
-    'notes' => $notes,
-    'coll_date' => $collectionDate,
-    'coll_time' => $collectionTime
-]);
+// 6. Insert Record & Update Loan Transactionally
+$pdo->beginTransaction();
+try {
+    $insertStmt = $pdo->prepare("
+        INSERT INTO collections (collection_id, receipt_number, loan_id, customer_id, employee_id, division_id, amount, payment_method, reference_number, notes, collection_date, collection_time)
+        VALUES (:coll_id, :rec_num, :loan_id, :cust_id, :emp_id, :div_id, :amount, :pay_method, :ref_num, :notes, :coll_date, :coll_time)
+    ");
 
-$newId = (int)$pdo->lastInsertId();
+    $insertStmt->execute([
+        'coll_id' => $collectionId,
+        'rec_num' => $receiptNumber,
+        'loan_id' => $targetLoan ? (int)$targetLoan['id'] : null,
+        'cust_id' => $customer['id'],
+        'emp_id' => $user['id'],
+        'div_id' => $recordingDivisionId,
+        'amount' => $amount,
+        'pay_method' => $paymentMethod,
+        'ref_num' => $referenceNumber,
+        'notes' => $notes,
+        'coll_date' => $collectionDate,
+        'coll_time' => $collectionTime
+    ]);
 
-// Sync customer active loan balance
-$loanStmt = $pdo->prepare("
-    UPDATE loans 
-    SET paid_amount = paid_amount + :amt1,
-        remaining_balance = GREATEST(0, remaining_balance - :amt2)
-    WHERE customer_id = :cust_id AND status = 'Active'
-    ORDER BY id DESC LIMIT 1
-");
-$loanStmt->execute(['amt1' => $amount, 'amt2' => $amount, 'cust_id' => $customer['id']]);
+    $newId = (int)$pdo->lastInsertId();
+
+    if ($targetLoan) {
+        $newPaid = (float)$targetLoan['paid_amount'] + $amount;
+        $newRemaining = max(0.0, (float)$targetLoan['remaining_balance'] - $amount);
+        $newStatus = ($newRemaining <= 0) ? 'Closed' : 'Active';
+
+        $upLoanStmt = $pdo->prepare("
+            UPDATE loans 
+            SET paid_amount = :paid,
+                remaining_balance = :rem,
+                status = :status
+            WHERE id = :lid
+        ");
+        $upLoanStmt->execute([
+            'paid' => $newPaid,
+            'rem' => $newRemaining,
+            'status' => $newStatus,
+            'lid' => $targetLoan['id']
+        ]);
+    }
+
+    $pdo->commit();
+} catch (Exception $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    json_response(false, 'Failed to save collection: ' . $e->getMessage(), null, 500);
+}
 
 json_response(true, 'Collection recorded successfully', [
     'id' => $newId,
     'collectionId' => $collectionId,
     'receiptNumber' => $receiptNumber,
+    'loanId' => $targetLoan ? (int)$targetLoan['id'] : null,
+    'loanNumber' => $targetLoan ? $targetLoan['loan_number'] : null,
     'customerId' => (int)$customer['id'],
     'customerCode' => $customer['customer_id'],
     'customerName' => $customer['name'],
     'employeeId' => (int)$user['id'],
     'employeeName' => $user['name'],
     'divisionId' => $recordingDivisionId,
+    'division' => "DIV{$recordingDivisionId}",
     'amount' => $amount,
     'paymentMethod' => $paymentMethod,
     'referenceNumber' => $referenceNumber,

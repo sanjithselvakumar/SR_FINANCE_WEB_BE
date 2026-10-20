@@ -1,5 +1,6 @@
 <?php
 // modules/post.php - Shared backend helper functions
+date_default_timezone_set('Asia/Kolkata');
 
 function json_response($success, $message, $data = null, $code = 200) {
     if (!headers_sent()) {
@@ -50,7 +51,7 @@ function get_authenticated_user($pdo) {
     }
 
     $stmt = $pdo->prepare("
-        SELECT u.id, u.employee_id, u.name, u.email, u.role, u.division_id, u.status, d.name AS division_name 
+        SELECT u.id, u.employee_id, u.name, u.email, u.phone, u.role, u.division_id, u.status, d.name AS division_name 
         FROM users u 
         LEFT JOIN divisions d ON u.division_id = d.id 
         WHERE u.id = :id AND u.status = 'Active' 
@@ -83,6 +84,8 @@ function format_user_data($user) {
         'employeeId' => $user['employee_id'],
         'name' => $user['name'],
         'email' => $user['email'],
+        'phone' => $user['phone'] ?? '',
+        'mobile' => $user['phone'] ?? '',
         'role' => strtolower($user['role']),
         'divisionId' => $user['division_id'] ? (int)$user['division_id'] : null,
         'divisionName' => $user['division_name'] ?? ($user['division_id'] ? "Division {$user['division_id']}" : 'All Divisions'),
