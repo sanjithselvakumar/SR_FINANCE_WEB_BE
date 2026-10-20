@@ -13,9 +13,12 @@ $action = strtolower($input['action'] ?? '');
 
 $id = $input['id'] ?? null;
 $customerId = trim($input['customerId'] ?? $input['customer_id'] ?? '');
-$name = trim($input['name'] ?? '');
-$phone = trim($input['phone'] ?? '');
+$name = trim($input['name'] ?? $input['customerName'] ?? '');
+$phone = trim($input['phone'] ?? $input['mobile'] ?? '');
+$altPhone = trim($input['altPhone'] ?? $input['alt_phone'] ?? $input['alternateMobile'] ?? '');
 $address = trim($input['address'] ?? '');
+$occupation = trim($input['occupation'] ?? '');
+$aadhaar = trim($input['aadhaar'] ?? $input['aadhaarNumber'] ?? '');
 $divisionId = isset($input['divisionId']) ? (int)$input['divisionId'] : (isset($input['division_id']) ? (int)$input['division_id'] : null);
 $assignedEmployeeId = isset($input['assignedEmployeeId']) ? (int)$input['assignedEmployeeId'] : (isset($input['assigned_employee_id']) ? (int)$input['assigned_employee_id'] : null);
 $status = ucfirst(strtolower($input['status'] ?? 'Active'));
@@ -124,7 +127,8 @@ if ($action === 'update' || ($action === '' && $existing && ($id || $existing['c
 
     $updateStmt = $pdo->prepare("
         UPDATE customers 
-        SET customer_id = :cust_code, name = :name, phone = :phone, address = :address, 
+        SET customer_id = :cust_code, name = :name, phone = :phone, alt_phone = :alt_phone,
+            address = :address, occupation = :occupation, aadhaar = :aadhaar, 
             division_id = :div_id, assigned_employee_id = :emp_id, status = :status, updated_at = NOW()
         WHERE id = :id
     ");
@@ -132,7 +136,10 @@ if ($action === 'update' || ($action === '' && $existing && ($id || $existing['c
         'cust_code' => $customerId,
         'name' => $name,
         'phone' => $phone,
+        'alt_phone' => $altPhone !== '' ? $altPhone : null,
         'address' => $address,
+        'occupation' => $occupation !== '' ? $occupation : null,
+        'aadhaar' => $aadhaar !== '' ? $aadhaar : null,
         'div_id' => $divisionId,
         'emp_id' => $assignedEmployeeId,
         'status' => $status,
@@ -162,14 +169,17 @@ if ($action === 'update' || ($action === '' && $existing && ($id || $existing['c
     }
 
     $insertStmt = $pdo->prepare("
-        INSERT INTO customers (customer_id, name, phone, address, division_id, assigned_employee_id, status)
-        VALUES (:cust_code, :name, :phone, :address, :div_id, :emp_id, :status)
+        INSERT INTO customers (customer_id, name, phone, alt_phone, address, occupation, aadhaar, division_id, assigned_employee_id, status)
+        VALUES (:cust_code, :name, :phone, :alt_phone, :address, :occupation, :aadhaar, :div_id, :emp_id, :status)
     ");
     $insertStmt->execute([
         'cust_code' => $customerId,
         'name' => $name,
         'phone' => $phone,
+        'alt_phone' => $altPhone !== '' ? $altPhone : null,
         'address' => $address,
+        'occupation' => $occupation !== '' ? $occupation : null,
+        'aadhaar' => $aadhaar !== '' ? $aadhaar : null,
         'div_id' => $divisionId,
         'emp_id' => $assignedEmployeeId,
         'status' => $status

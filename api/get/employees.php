@@ -13,7 +13,7 @@ $divisionParam = $_GET['division'] ?? null;
 $status = $_GET['status'] ?? null;
 
 $sql = "
-    SELECT u.id, u.employee_id, u.name, u.email, u.phone, u.password, u.role, u.division_id, u.status, u.created_at, d.name AS division_name
+    SELECT u.id, u.employee_id, u.name, u.email, u.phone, u.avatar, u.password, u.role, u.division_id, u.status, u.created_at, d.name AS division_name
     FROM users u
     LEFT JOIN divisions d ON u.division_id = d.id
     WHERE u.role = 'employee'
@@ -50,6 +50,8 @@ $formatted = array_map(function($e) {
         'email' => $e['email'],
         'phone' => $e['phone'] ?? '',
         'mobile' => $e['phone'] ?? '',
+        'avatar' => $e['avatar'] ?? null,
+        'photo' => $e['avatar'] ?? null,
         'password' => $e['password'] ?? 'password123',
         'role' => strtolower($e['role']),
         'divisionId' => $e['division_id'] ? (int)$e['division_id'] : null,

@@ -52,6 +52,7 @@ try {
         PDO::ATTR_EMULATE_PREPARES => false,
     ]);
     $pdo->exec("SET time_zone = '+05:30'");
+    @$pdo->exec("SET GLOBAL max_allowed_packet = 67108864");
 } catch (PDOException $e) {
     // Fallback retry for local development socket differences
     if ($db_host === 'localhost' || $db_host === '127.0.0.1') {
@@ -64,6 +65,7 @@ try {
                 PDO::ATTR_EMULATE_PREPARES => false,
             ]);
             $pdo->exec("SET time_zone = '+05:30'");
+            @$pdo->exec("SET GLOBAL max_allowed_packet = 67108864");
         } catch (PDOException $ex) {
             http_response_code(500);
             header('Content-Type: application/json');

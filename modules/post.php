@@ -51,7 +51,7 @@ function get_authenticated_user($pdo) {
     }
 
     $stmt = $pdo->prepare("
-        SELECT u.id, u.employee_id, u.name, u.email, u.phone, u.role, u.division_id, u.status, d.name AS division_name 
+        SELECT u.id, u.employee_id, u.name, u.email, u.phone, u.avatar, u.role, u.division_id, u.status, d.name AS division_name 
         FROM users u 
         LEFT JOIN divisions d ON u.division_id = d.id 
         WHERE u.id = :id AND u.status = 'Active' 
@@ -86,6 +86,8 @@ function format_user_data($user) {
         'email' => $user['email'],
         'phone' => $user['phone'] ?? '',
         'mobile' => $user['phone'] ?? '',
+        'avatar' => $user['avatar'] ?? null,
+        'photo' => $user['avatar'] ?? null,
         'role' => strtolower($user['role']),
         'divisionId' => $user['division_id'] ? (int)$user['division_id'] : null,
         'divisionName' => $user['division_name'] ?? ($user['division_id'] ? "Division {$user['division_id']}" : 'All Divisions'),

@@ -17,6 +17,7 @@ $name = trim($input['name'] ?? '');
 $email = trim($input['email'] ?? '');
 $phone = trim($input['phone'] ?? $input['mobile'] ?? '');
 $password = $input['password'] ?? '';
+$avatar = array_key_exists('avatar', $input) ? $input['avatar'] : (array_key_exists('photo', $input) ? $input['photo'] : null);
 
 // Robust division parsing (accepts 1, 2, 'DIV1', 'DIV2')
 $divisionInput = $input['divisionId'] ?? $input['division_id'] ?? $input['division'] ?? null;
@@ -120,14 +121,16 @@ if ($action === 'update' || ($action === '' && $existing && ($id || $existing['e
         json_response(false, 'Employee ID or Email already exists for another user', null, 409);
     }
 
+    $avatarSql = ($avatar !== null) ? ", avatar = :avatar" : "";
+
     if ($password !== '') {
         $updateStmt = $pdo->prepare("
             UPDATE users 
             SET employee_id = :emp_code, name = :name, email = :email, phone = :phone, password = :pass, 
-                division_id = :div_id, status = :status, updated_at = NOW()
+                division_id = :div_id, status = :status {$avatarSql}, updated_at = NOW()
             WHERE id = :id AND role = 'employee'
         ");
-        $updateStmt->execute([
+        $params = [
             'emp_code' => $employeeId,
             'name' => $name,
             'email' => $email,
@@ -136,15 +139,19 @@ if ($action === 'update' || ($action === '' && $existing && ($id || $existing['e
             'div_id' => $divisionId,
             'status' => $status,
             'id' => $targetId
-        ]);
+        ];
+        if ($avatar !== null) {
+            $params['avatar'] = $avatar;
+        }
+        $updateStmt->execute($params);
     } else {
         $updateStmt = $pdo->prepare("
             UPDATE users 
             SET employee_id = :emp_code, name = :name, email = :email, phone = :phone, 
-                division_id = :div_id, status = :status, updated_at = NOW()
+                division_id = :div_id, status = :status {$avatarSql}, updated_at = NOW()
             WHERE id = :id AND role = 'employee'
         ");
-        $updateStmt->execute([
+        $params = [
             'emp_code' => $employeeId,
             'name' => $name,
             'email' => $email,
@@ -152,7 +159,11 @@ if ($action === 'update' || ($action === '' && $existing && ($id || $existing['e
             'div_id' => $divisionId,
             'status' => $status,
             'id' => $targetId
-        ]);
+        ];
+        if ($avatar !== null) {
+            $params['avatar'] = $avatar;
+        }
+        $updateStmt->execute($params);
     }
 
     json_response(true, 'Employee updated successfully', [
@@ -161,6 +172,8 @@ if ($action === 'update' || ($action === '' && $existing && ($id || $existing['e
         'name' => $name,
         'email' => $email,
         'phone' => $phone,
+        'avatar' => $avatar !== null ? $avatar : ($existing['avatar'] ?? null),
+        'photo' => $avatar !== null ? $avatar : ($existing['avatar'] ?? null),
         'status' => $status
     ]);
 } else {
@@ -176,14 +189,15 @@ if ($action === 'update' || ($action === '' && $existing && ($id || $existing['e
     }
 
     $insertStmt = $pdo->prepare("
-        INSERT INTO users (employee_id, name, email, phone, password, role, division_id, status)
-        VALUES (:emp_code, :name, :email, :phone, :pass, 'employee', :div_id, :status)
+        INSERT INTO users (employee_id, name, email, phone, avatar, password, role, division_id, status)
+        VALUES (:emp_code, :name, :email, :phone, :avatar, :pass, 'employee', :div_id, :status)
     ");
     $insertStmt->execute([
         'emp_code' => $employeeId,
         'name' => $name,
         'email' => $email,
         'phone' => $phone,
+        'avatar' => $avatar,
         'pass' => $password, // PLAIN TEXT AS SPECIFIED
         'div_id' => $divisionId,
         'status' => $status
@@ -196,6 +210,9 @@ if ($action === 'update' || ($action === '' && $existing && ($id || $existing['e
         'employeeId' => $employeeId,
         'name' => $name,
         'email' => $email,
+        'phone' => $phone,
+        'avatar' => $avatar,
+        'photo' => $avatar,
         'status' => $status
     ], 201);
 }
