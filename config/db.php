@@ -19,11 +19,14 @@ if (defined('DB_HOST')) {
     // Check if running on live hosting domain (e.g. InfinityFree)
     $serverHost = strtolower($_SERVER['SERVER_NAME'] ?? $_SERVER['HTTP_HOST'] ?? '');
     
-    // Check if host is local development
+    // Check if host is local development (including local tunnels)
     $isLocal = empty($serverHost) 
         || strpos($serverHost, 'localhost') !== false 
         || strpos($serverHost, '127.0.0.1') !== false
         || strpos($serverHost, '::1') !== false
+        || strpos($serverHost, 'trycloudflare.com') !== false
+        || strpos($serverHost, 'loca.lt') !== false
+        || strpos($serverHost, 'ngrok') !== false
         || preg_match('/^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[0-1])\.)/', $serverHost);
 
     if (!$isLocal || strpos($serverHost, 'infinityfree') !== false || strpos($serverHost, 'epizy') !== false || strpos($serverHost, 'rf.gd') !== false || strpos($serverHost, 'great-site') !== false) {
